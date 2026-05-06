@@ -1,0 +1,18 @@
+@startuml
+actor Admin
+participant LoginScreen
+participant AuthController
+participant AuthRepository
+participant FirebaseAuthService
+participant FirestoreService
+
+Admin -> LoginScreen: enter credentials
+LoginScreen -> AuthController: login(email,password)
+AuthController -> AuthRepository: signIn(...)
+AuthRepository -> FirebaseAuthService: signInWithEmailPassword(...)
+FirebaseAuthService --> AuthRepository: userCredential
+AuthRepository -> FirestoreService: fetch profile + role
+FirestoreService --> AuthRepository: role=admin
+AuthRepository --> AuthController: success
+AuthController --> LoginScreen: navigate Dashboard
+@enduml

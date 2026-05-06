@@ -1,0 +1,25 @@
+@startuml
+component "Flutter UI" as UI
+component "State Layer\n(Provider/BLoC)" as STATE
+component "Repository Layer" as REPO
+component "FirebaseAuthService" as AUTHS
+component "FirestoreService" as FSS
+component "StorageService" as STS
+component "NotificationService" as NS
+
+cloud "Firebase Auth" as AUTH
+database "Cloud Firestore" as FS
+collections "Firebase Storage" as ST
+queue "FCM" as FCM
+
+UI --> STATE
+STATE --> REPO
+REPO --> AUTHS
+REPO --> FSS
+REPO --> STS
+REPO --> NS
+AUTHS --> AUTH
+FSS --> FS
+STS --> ST
+NS --> FCM
+@enduml

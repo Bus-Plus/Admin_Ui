@@ -1,0 +1,67 @@
+@startuml
+entity "users" as users {
+  * uid : string <<PK>>
+  --
+  name : string
+  email : string
+  role : string
+  phone : string
+  createdAt : timestamp
+}
+entity "routes" as routes {
+  * routeId : string <<PK>>
+  --
+  name : string
+  startStopId : string
+  endStopId : string
+  isActive : bool
+}
+entity "stops" as stops {
+  * stopId : string <<PK>>
+  --
+  name : string
+  lat : number
+  lng : number
+}
+entity "buses" as buses {
+  * busId : string <<PK>>
+  --
+  busNumber : string
+  routeId : string
+  driverId : string
+  status : string
+}
+entity "pass_requests" as pr {
+  * requestId : string <<PK>>
+  --
+  userId : string
+  routeId : string
+  documentUrl : string
+  status : string
+  submittedAt : timestamp
+}
+entity "passes" as passes {
+  * passId : string <<PK>>
+  --
+  userId : string
+  routeId : string
+  requestId : string
+  validFrom : timestamp
+  validTo : timestamp
+  status : string
+}
+entity "notifications" as notif {
+  * notificationId : string <<PK>>
+  --
+  userId : string
+  title : string
+  body : string
+  sentAt : timestamp
+}
+users ||--o{ pr
+users ||--o{ passes
+routes ||--o{ buses
+routes ||--o{ pr
+routes ||--o{ passes
+users ||--o{ notif
+@enduml

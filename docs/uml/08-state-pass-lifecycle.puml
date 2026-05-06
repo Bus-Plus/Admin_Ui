@@ -1,0 +1,13 @@
+@startuml
+[*] --> Draft
+Draft --> Submitted : submit
+Submitted --> UnderReview : admin opens
+UnderReview --> Approved : approve
+UnderReview --> Rejected : reject
+Approved --> Active : validFrom
+Active --> Suspended : manual hold
+Suspended --> Active : reactivate
+Active --> Expired : validTo
+Rejected --> [*]
+Expired --> [*]
+@enduml

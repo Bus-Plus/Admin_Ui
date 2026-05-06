@@ -1,0 +1,18 @@
+@startuml
+node "Admin Client\n(Android/iOS/Web)" as Client {
+  artifact "Flutter App"
+}
+cloud "Firebase Project" {
+  node "Firebase Auth" as Auth
+  database "Cloud Firestore" as Fs
+  folder "Firebase Storage" as St
+  node "Cloud Functions (optional)" as Fn
+  node "FCM" as Fcm
+}
+Client --> Auth : auth SDK
+Client --> Fs : read/write
+Client --> St : upload/download
+Client --> Fn : callable/https
+Fn --> Fs
+Fn --> Fcm
+@enduml

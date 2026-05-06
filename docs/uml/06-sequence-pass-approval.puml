@@ -1,0 +1,25 @@
+@startuml
+actor Admin
+participant PassRequestsScreen
+participant PassController
+participant PassRepository
+participant FirestoreService
+participant NotificationService
+
+Admin -> PassRequestsScreen: open pending list
+PassRequestsScreen -> PassController: loadPending()
+PassController -> PassRepository: getPendingRequests()
+PassRepository -> FirestoreService: query(status='pending')
+FirestoreService --> PassRepository: pending[]
+PassRepository --> PassController: pending[]
+PassController --> PassRequestsScreen: render list
+
+Admin -> PassRequestsScreen: approve(requestId)
+PassRequestsScreen -> PassController: approve(requestId)
+PassController -> PassRepository: approve(requestId)
+PassRepository -> FirestoreService: update request status
+PassRepository -> FirestoreService: create pass doc
+PassRepository -> NotificationService: send approval
+PassRepository --> PassController: success
+PassController --> PassRequestsScreen: refresh + success message
+@enduml

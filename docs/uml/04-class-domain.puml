@@ -1,0 +1,63 @@
+@startuml
+class AppUser {
+  +uid: String
+  +name: String
+  +email: String
+  +role: String
+  +phone: String
+}
+class Admin
+AppUser <|-- Admin
+
+class Bus {
+  +busId: String
+  +busNumber: String
+  +routeId: String
+  +driverId: String
+  +status: String
+}
+class Route {
+  +routeId: String
+  +name: String
+  +startStopId: String
+  +endStopId: String
+}
+class Stop {
+  +stopId: String
+  +name: String
+  +lat: double
+  +lng: double
+}
+class PassRequest {
+  +requestId: String
+  +userId: String
+  +routeId: String
+  +documentUrl: String
+  +status: String
+  +submittedAt: DateTime
+}
+class Pass {
+  +passId: String
+  +userId: String
+  +routeId: String
+  +validFrom: DateTime
+  +validTo: DateTime
+  +status: String
+}
+class AuthService
+class PassRepository
+class RouteRepository
+class FirestoreService
+class StorageService
+class NotificationService
+
+Route "1" -- "*" Stop
+Bus "*" --> "1" Route
+PassRequest "*" --> "1" AppUser
+Pass "*" --> "1" AppUser
+PassRepository --> FirestoreService
+PassRepository --> StorageService
+RouteRepository --> FirestoreService
+AuthService --> AppUser
+NotificationService --> FirestoreService
+@enduml

@@ -1,0 +1,17 @@
+@startuml
+package "lib" {
+  package "core" {}
+  package "models" {}
+  package "services" {}
+  package "repositories" {}
+  package "providers/controllers" {}
+  package "screens" {}
+  package "widgets" {}
+}
+"screens" --> "providers/controllers"
+"providers/controllers" --> "repositories"
+"repositories" --> "services"
+"repositories" --> "models"
+"services" --> "core"
+"widgets" --> "providers/controllers"
+@enduml

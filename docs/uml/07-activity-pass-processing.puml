@@ -1,0 +1,20 @@
+@startuml
+start
+:Load pending pass requests;
+if (Any pending?) then (yes)
+  :Select request;
+  :View documents;
+  if (Documents valid?) then (yes)
+    :Approve request;
+    :Create pass record;
+    :Notify user;
+  else (no)
+    :Reject request;
+    :Store rejection reason;
+    :Notify user;
+  endif
+else (no)
+  :Show empty state;
+endif
+stop
+@enduml
