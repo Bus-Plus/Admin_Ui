@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../screens/login_screen.dart';
+import '../services/auth_service.dart';
 import '../services/user_service.dart';
 
 class CreateUserScreen extends StatefulWidget {
@@ -21,7 +23,29 @@ class _CreateUserScreenState extends State<CreateUserScreen> {
   final _passwordController = TextEditingController();
 
   bool _isLoading = false;
+  bool _isCheckingSession = true;
   String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _validateSession();
+  }
+
+  Future<void> _validateSession() async {
+    final isValid = await AuthService.instance.validateSession();
+    if (!mounted) return;
+    if (!isValid) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+      return;
+    }
+    setState(() {
+      _isCheckingSession = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -206,6 +230,12 @@ class _CreateUserScreenState extends State<CreateUserScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isCheckingSession) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('Create User')),
       body: SingleChildScrollView(

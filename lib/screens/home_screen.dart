@@ -10,6 +10,24 @@ import 'requests_screen.dart';
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
+  Future<void> _navigateWithSessionCheck(BuildContext context, Widget screen) async {
+    final isValid = await AuthService.instance.validateSession();
+    if (!isValid) {
+      if (!context.mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => screen),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -157,10 +175,9 @@ class HomeScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(18),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(18),
-                              onTap: () => Navigator.push(
+                              onTap: () => _navigateWithSessionCheck(
                                 context,
-                                MaterialPageRoute(
-                                    builder: (_) => option['screen'] as Widget),
+                                option['screen'] as Widget,
                               ),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(

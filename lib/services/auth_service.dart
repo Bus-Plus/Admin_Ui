@@ -77,15 +77,38 @@ class AuthService {
   bool get isAuthenticated => _currentUser != null;
 
   Future<bool> validateSession() async {
+    if (_currentAccessToken == null) {
+      return false;
+    }
+
     try {
-      final response = await _authClient.client.get(
-        '/validate',
-        options: Options(extra: {'skipAuthRefresh': true}),
+      final response = await _adminClient.client.get(
+        '/auth/validate',
+        options: Options(
+          headers: {'Authorization': 'Bearer $_currentAccessToken'},
+          extra: {'skipAuthRefresh': true},
+        ),
       );
 
-      return response.statusCode == 200;
-    } on DioException catch (_) {
+      if (response.statusCode == 200) return true;
+      if (response.statusCode == 401) {
+        await _handleInvalidSessionAfterValidate();
+      }
       return false;
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401) {
+        await _handleInvalidSessionAfterValidate();
+        return false;
+      }
+      return false;
+    }
+  }
+
+  Future<void> _handleInvalidSessionAfterValidate() async {
+    try {
+      await logout();
+    } catch (_) {
+      _clearCurrentSession();
     }
   }
 
@@ -141,10 +164,18 @@ class AuthService {
   }
 
   Future<Response> _sendLogoutRequest(String refreshToken) {
+    final headers = <String, dynamic>{};
+    if (_currentAccessToken != null) {
+      headers['Authorization'] = 'Bearer $_currentAccessToken';
+    }
+
     return _authClient.client.post(
       '/logout',
       data: {'refreshToken': refreshToken},
-      options: Options(extra: {'skipAuthRefresh': true}),
+      options: Options(
+        headers: headers.isEmpty ? null : headers,
+        extra: {'skipAuthRefresh': true},
+      ),
     );
   }
 

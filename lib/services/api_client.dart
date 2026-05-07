@@ -59,6 +59,7 @@ class ApiClient {
 
   static final ApiClient auth = ApiClient._internal('API_AUTH_BASE_URL');
   static final ApiClient admin = ApiClient._internal('API_ADMIN_BASE_URL');
+  static final ApiClient bus = ApiClient._internal('API_BUS_BASE_URL');
 
   late final Dio _dio;
   Dio get client => _dio;
