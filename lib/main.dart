@@ -18,6 +18,7 @@ Future<void> main() async {
   );
 
   AuthService.instance.onSessionExpired = () {
+    AuthService.instance.clearCurrentSession();
     navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (route) => false,

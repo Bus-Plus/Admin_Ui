@@ -50,7 +50,18 @@ class AuthService {
       onSessionExpired?.call();
     });
 
-    _adminClient.client.interceptors.add(
+    _busClient.setRefreshHandler(_performTokenRefresh);
+    _busClient.setSessionExpiredCallback(() {
+      onSessionExpired?.call();
+    });
+
+    _attachAuthorizationHeader(_authClient);
+    _attachAuthorizationHeader(_adminClient);
+    _attachAuthorizationHeader(_busClient);
+  }
+
+  void _attachAuthorizationHeader(ApiClient client) {
+    client.client.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
           if (_currentAccessToken != null &&
@@ -67,6 +78,7 @@ class AuthService {
 
   final ApiClient _authClient = ApiClient.auth;
   final ApiClient _adminClient = ApiClient.admin;
+  final ApiClient _busClient = ApiClient.bus;
 
   AuthUser? _currentUser;
   String? _currentAccessToken;
@@ -75,6 +87,7 @@ class AuthService {
 
   AuthUser? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
+  String? get accessToken => _currentAccessToken;
 
   Future<bool> validateSession() async {
     if (_currentAccessToken == null) {
@@ -86,7 +99,6 @@ class AuthService {
         '/auth/validate',
         options: Options(
           headers: {'Authorization': 'Bearer $_currentAccessToken'},
-          extra: {'skipAuthRefresh': true},
         ),
       );
 
@@ -207,6 +219,10 @@ class AuthService {
     _currentUser = null;
     _currentAccessToken = null;
     _currentRefreshToken = null;
+  }
+
+  void clearCurrentSession() {
+    _clearCurrentSession();
   }
 
   Future<void> _performTokenRefresh() async {

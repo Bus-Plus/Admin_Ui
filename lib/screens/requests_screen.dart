@@ -1,226 +1,492 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
+import '../screens/login_screen.dart';
+import '../services/auth_service.dart';
+import '../services/renew_request_service.dart';
 import '../widgets/page_container.dart';
 import '../widgets/state_views.dart';
 
-class RequestsScreen extends StatelessWidget {
+class RequestsScreen extends StatefulWidget {
   const RequestsScreen({super.key});
 
-  Future<void> _approveRequest(String userId, String passType) async {
+  @override
+  State<RequestsScreen> createState() => _RequestsScreenState();
+}
+
+class _RequestsScreenState extends State<RequestsScreen> {
+  static const int _defaultPageSize = 10;
+  static const List<String> _statusOptions = [
+    'WAITING',
+    'APPROVED',
+    'REJECTED',
+  ];
+
+  bool _isCheckingSession = true;
+  bool _isLoading = false;
+  bool _isActionInProgress = false;
+  String? _errorMessage;
+  String _statusFilter = 'WAITING';
+  int _currentPage = 1;
+  int _totalPages = 1;
+  int _pageSize = _defaultPageSize;
+  int _totalItems = 0;
+  List<RenewRequestSummary> _requests = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _validateSessionAndLoad();
+  }
+
+  Future<void> _validateSessionAndLoad() async {
+    final isValid = await AuthService.instance.validateSession();
+    if (!mounted) return;
+    if (!isValid) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+      return;
+    }
+
+    setState(() {
+      _isCheckingSession = false;
+    });
+
+    await _loadRequests();
+  }
+
+  Future<void> _loadRequests() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
     try {
-      final now = DateTime.now();
-      late DateTime validTill;
+      final response = await RenewRequestService.instance.getRenewRequests(
+        status: _statusFilter != 'WAITING' ? _statusFilter : null,
+        page: _currentPage,
+        limit: _pageSize,
+      );
 
-      // Calculate new validTill based on passType
-      switch (passType) {
-        case 'Monthly Season Ticket':
-        case 'College Student Concession Pass':
-        case 'Point-to-Point Monthly Pass':
-          validTill = DateTime(now.year, now.month + 1, now.day);
-          break;
-        case 'Weekly Pass':
-          validTill = now.add(const Duration(days: 7));
-          break;
-        case 'Senior Citizen Concession Pass':
-        case 'Govt. Employee Travel Pass':
-        case 'All India Service Pass':
-        case 'Differently-Abled Pass':
-        case 'Free Student Pass':
-          validTill = DateTime(now.year + 1, now.month, now.day);
-          break;
-        default:
-          validTill = now;
-      }
-
-      final String validTillStr = '${validTill.day.toString().padLeft(2, '0')}-'
-          '${validTill.month.toString().padLeft(2, '0')}-${validTill.year}';
-
-      final passRef = FirebaseFirestore.instance
-          .collection('passes')
-          .doc(passType)
-          .collection(passType)
-          .doc(userId);
-      final requestRef = FirebaseFirestore.instance.collection('renew_request').doc(userId);
-
-      // Update the validTill date
-      await passRef.update({'validTill': validTillStr});
-
-      // Delete the renewal request document
-      await requestRef.delete();
-    } catch (e) {
-      print("Error approving request: $e");
+      _requests = response.renewRequests;
+      _currentPage = response.currentPage;
+      _totalPages = response.numberOfPages;
+      _pageSize = response.pageSize;
+      _totalItems = response.totalItems;
+    } catch (error) {
+      _errorMessage = 'Unable to load renewal requests.';
+      debugPrint('Renew request load error: $error');
+    } finally {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
     }
   }
 
-  Future<void> _rejectRequest(String userId) async {
-    try {
-      await FirebaseFirestore.instance.collection('renew_request').doc(userId).delete();
-    } catch (e) {
-      print("Error rejecting request: $e");
+  Future<void> _changeStatusFilter(String? status) async {
+    if (status == null || status == _statusFilter) {
+      return;
     }
+
+    setState(() {
+      _statusFilter = status;
+      _currentPage = 1;
+    });
+
+    await _loadRequests();
+  }
+
+  Future<void> _goToPreviousPage() async {
+    if (_currentPage <= 1) {
+      return;
+    }
+
+    setState(() {
+      _currentPage -= 1;
+    });
+
+    await _loadRequests();
+  }
+
+  Future<void> _goToNextPage() async {
+    if (_currentPage >= _totalPages) {
+      return;
+    }
+
+    setState(() {
+      _currentPage += 1;
+    });
+
+    await _loadRequests();
+  }
+
+  Future<void> _handleRequestAction(String requestId, bool approve) async {
+    setState(() {
+      _isActionInProgress = true;
+    });
+
+    try {
+      if (approve) {
+        await RenewRequestService.instance.approveRenewRequest(requestId);
+      } else {
+        await RenewRequestService.instance.rejectRenewRequest(requestId);
+      }
+
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      await _loadRequests();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            approve
+                ? 'Request approved successfully.'
+                : 'Request rejected successfully.',
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Request action error: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            approve
+                ? 'Failed to approve request.'
+                : 'Failed to reject request.',
+          ),
+        ),
+      );
+    } finally {
+      if (!mounted) return;
+      setState(() {
+        _isActionInProgress = false;
+      });
+    }
+  }
+
+  Future<void> _openRequestDetails(String requestId) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return FutureBuilder<RenewRequestDetail>(
+          future: RenewRequestService.instance.getRenewRequestDetail(requestId),
+          builder: (context, snapshot) {
+            return AlertDialog(
+              title: const Text('Request Details'),
+              content: snapshot.connectionState != ConnectionState.done
+                  ? const SizedBox(
+                      height: 120,
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : snapshot.hasError
+                      ? Text('Unable to load details: ${snapshot.error}')
+                      : SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _DetailItem(
+                                label: 'Request ID',
+                                value: snapshot.data!.id,
+                              ),
+                              _DetailItem(
+                                label: 'Pass Type',
+                                value: snapshot.data!.passTypeName,
+                              ),
+                              _DetailItem(
+                                label: 'Status',
+                                value: snapshot.data!.status,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Pass Data',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 6),
+                              _DetailItem(
+                                label: 'Pass ID',
+                                value: snapshot.data!.pass.passId,
+                              ),
+                              _DetailItem(
+                                label: 'From',
+                                value: snapshot.data!.pass.fromLocation,
+                              ),
+                              _DetailItem(
+                                label: 'To',
+                                value: snapshot.data!.pass.toLocation,
+                              ),
+                              _DetailItem(
+                                label: 'Created At',
+                                value: snapshot.data!.pass.createdAt,
+                              ),
+                              _DetailItem(
+                                label: 'Expiry',
+                                value: snapshot.data!.pass.expiry,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'User Data',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 6),
+                              _DetailItem(
+                                label: 'User ID',
+                                value: snapshot.data!.user.userId,
+                              ),
+                              _DetailItem(
+                                label: 'Name',
+                                value: snapshot.data!.user.name,
+                              ),
+                              _DetailItem(
+                                label: 'Mobile',
+                                value: snapshot.data!.user.mobile,
+                              ),
+                              if (snapshot.data!.user.email != null &&
+                                  snapshot.data!.user.email!.isNotEmpty)
+                                _DetailItem(
+                                  label: 'Email',
+                                  value: snapshot.data!.user.email!,
+                                ),
+                              _DetailItem(
+                                label: 'DOB',
+                                value: snapshot.data!.user.dob,
+                              ),
+                              _DetailItem(
+                                label: 'Created At',
+                                value: snapshot.data!.user.createdAt,
+                              ),
+                            ],
+                          ),
+                        ),
+              actions: [
+                if (snapshot.connectionState == ConnectionState.done &&
+                    !snapshot.hasError &&
+                    snapshot.data?.status == 'WAITING')
+                  TextButton(
+                    onPressed: _isActionInProgress
+                        ? null
+                        : () => _handleRequestAction(requestId, false),
+                    child: const Text('Reject'),
+                  ),
+                TextButton(
+                  onPressed: _isActionInProgress
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                  child: const Text('Close'),
+                ),
+                if (snapshot.connectionState == ConnectionState.done &&
+                    !snapshot.hasError &&
+                    snapshot.data?.status == 'WAITING')
+                  ElevatedButton(
+                    onPressed: _isActionInProgress
+                        ? null
+                        : () => _handleRequestAction(requestId, true),
+                    child: const Text('Approve'),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isCheckingSession) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
     return PageContainer(
       title: 'Renewal Requests',
-      child: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('renew_request').snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const ErrorView(title: 'Unable to load requests');
-          }
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const LoadingView(message: 'Fetching latest renewal requests...');
-          }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const EmptyView(
-              title: 'No renewal requests',
-              subtitle: 'New requests will appear here when commuters submit them.',
-              icon: Icons.mark_email_read_outlined,
-            );
-          }
-
-          final docs = snapshot.data!.docs;
-          final colorScheme = Theme.of(context).colorScheme;
-          final textTheme = Theme.of(context).textTheme;
-
-          return ListView.separated(
-            itemCount: docs.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final doc = docs[index];
-              final userId = doc.id;
-              final data = doc.data() as Map<String, dynamic>;
-              final passType = data['passType'] ?? 'Unknown';
-              final name = data['name'] as String?;
-              final mobile = data['mobile'] as String?;
-
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // ── Header row ─────────────────────────────────
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD97706).withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.person_outline_rounded,
-                              color: Color(0xFFD97706),
-                              size: 22,
-                            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceVariant.withOpacity(0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: _statusFilter,
+                        decoration: const InputDecoration(
+                          labelText: 'Status',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  name != null && name.isNotEmpty ? name : userId,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                        ),
+                        items: _statusOptions
+                            .map(
+                              (status) => DropdownMenuItem<String>(
+                                value: status,
+                                child: Text(
+                                  status == 'ALL' ? 'All statuses' : status,
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'ID: $userId',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                  color: const Color(0xFFF59E0B), width: 0.8),
-                            ),
-                            child: Text(
-                              'Pending',
-                              style: textTheme.labelSmall?.copyWith(
-                                color: const Color(0xFFB45309),
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ),
-                        ],
+                            )
+                            .toList(),
+                        onChanged: _changeStatusFilter,
                       ),
-                      const SizedBox(height: 12),
-                      const Divider(height: 1),
-                      const SizedBox(height: 12),
-
-                      // ── Info row ───────────────────────────────────
-                      Wrap(
-                        spacing: 16,
-                        runSpacing: 6,
-                        children: [
-                          _InfoChip(
-                            icon: Icons.confirmation_number_outlined,
-                            label: passType,
-                          ),
-                          if (mobile != null && mobile.isNotEmpty)
-                            _InfoChip(
-                              icon: Icons.phone_outlined,
-                              label: mobile,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // ── Action buttons ─────────────────────────────
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _rejectRequest(userId),
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              label: const Text('Reject'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: colorScheme.error,
-                                side: BorderSide(
-                                    color:
-                                        colorScheme.error.withValues(alpha: 0.5)),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 12),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              onPressed: () => _approveRequest(userId, passType),
-                              icon: const Icon(Icons.check_rounded, size: 18),
-                              label: const Text('Approve'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF059669),
-                                foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 12),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed:
+                          _currentPage > 1 && !_isLoading ? _goToPreviousPage : null,
+                      icon: const Icon(Icons.chevron_left),
+                      label: const Text('Previous'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _currentPage < _totalPages && !_isLoading
+                          ? _goToNextPage
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                      label: const Text('Next'),
+                    ),
+                  ],
                 ),
-              );
-            },
-          );
-        },
+                const SizedBox(height: 10),
+                Text(
+                  'Page $_currentPage of $_totalPages · $_totalItems item${_totalItems == 1 ? '' : 's'}',
+                  style: textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _isLoading
+                ? const LoadingView(message: 'Fetching latest renewal requests...')
+                : _errorMessage != null
+                    ? ErrorView(
+                        title: _errorMessage!,
+                        onRetry: _loadRequests,
+                      )
+                    : _requests.isEmpty
+                        ? EmptyView(
+                            title: 'No renewal requests',
+                            subtitle: 'No matching requests were found.',
+                            icon: Icons.mark_email_read_outlined,
+                          )
+                        : ListView.separated(
+                            itemCount: _requests.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final request = _requests[index];
+                              return Card(
+                                child: InkWell(
+                                  onTap: () => _openRequestDetails(request.id),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: const Color(
+                                                  0xFFD97706,
+                                                ).withOpacity(0.12),
+                                                borderRadius: BorderRadius.circular(12),
+                                              ),
+                                              child: const Icon(
+                                                Icons.mark_email_unread_outlined,
+                                                color: Color(0xFFD97706),
+                                                size: 22,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    request.passTypeName,
+                                                    style: textTheme.titleMedium?.copyWith(
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    'Request ID: ${request.id}',
+                                                    style:
+                                                        textTheme.bodySmall?.copyWith(
+                                                      color: colorScheme.onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 4,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFEEF2FF),
+                                                borderRadius: BorderRadius.circular(20),
+                                              ),
+                                              child: Text(
+                                                request.status,
+                                                style: textTheme.labelSmall?.copyWith(
+                                                  color: const Color(0xFF4338CA),
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const Divider(height: 1),
+                                        const SizedBox(height: 12),
+                                        Wrap(
+                                          spacing: 16,
+                                          runSpacing: 6,
+                                          children: [
+                                            _InfoChip(
+                                              icon: Icons.confirmation_number_outlined,
+                                              label: request.passId,
+                                            ),
+                                            _InfoChip(
+                                              icon: Icons.info_outline,
+                                              label: request.status,
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 14),
+                                        Text(
+                                          'Tap to view full request details',
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ],
       ),
     );
   }
@@ -242,11 +508,44 @@ class _InfoChip extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
         ),
       ],
+    );
+  }
+}
+
+class _DetailItem extends StatelessWidget {
+  const _DetailItem({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(
+              '$label:',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: Text(value, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+        ],
+      ),
     );
   }
 }

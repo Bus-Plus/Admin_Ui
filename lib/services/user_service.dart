@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import 'api_client.dart';
+import 'auth_service.dart';
 
 class UserRequestDto {
   final String userId;
@@ -45,6 +46,35 @@ class PassOption {
   }
 }
 
+class PassDetails {
+  final String passId;
+  final String passType;
+  final String? fromLocation;
+  final String? toLocation;
+  final String createdAt;
+  final String expiry;
+
+  PassDetails({
+    required this.passId,
+    required this.passType,
+    this.fromLocation,
+    this.toLocation,
+    required this.createdAt,
+    required this.expiry,
+  });
+
+  factory PassDetails.fromJson(Map<String, dynamic> json) {
+    return PassDetails(
+      passId: json['passId']?.toString() ?? '',
+      passType: json['passType']?.toString() ?? '',
+      fromLocation: json['fromLocation']?.toString(),
+      toLocation: json['toLocation']?.toString(),
+      createdAt: json['createdAt']?.toString() ?? '',
+      expiry: json['expiry']?.toString() ?? '',
+    );
+  }
+}
+
 class UserService {
   UserService._internal();
   static final UserService instance = UserService._internal();
@@ -73,10 +103,7 @@ class UserService {
   }
 
   Future<List<String>> getBusNumbers() async {
-    final response = await _busClient.client.get(
-      '/connectivity/bus-numbers',
-      options: Options(extra: {'skipAuthRefresh': true}),
-    );
+    final response = await _busClient.client.get('/connectivity/bus-numbers');
 
     if (response.statusCode != 200) {
       throw Exception('Failed to fetch bus numbers: ${response.statusCode}');
@@ -103,7 +130,6 @@ class UserService {
   Future<List<String>> getStopsForBus(String busNumber) async {
     final response = await _busClient.client.get(
       '/connectivity/bus-numbers/$busNumber/stops',
-      options: Options(extra: {'skipAuthRefresh': true}),
     );
 
     if (response.statusCode != 200) {
@@ -142,6 +168,18 @@ class UserService {
     }
   }
 
+  Future<void> createConductor(String busNumber) async {
+    final response = await _adminClient.client.post(
+      '/users/conductors',
+      data: {'busNumber': busNumber},
+      options: Options(extra: {'skipAuthRefresh': false}),
+    );
+
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw Exception('Failed to create conductor: ${response.statusCode}');
+    }
+  }
+
   Future<Map<String, dynamic>> getUserById(String userId) async {
     final response = await _adminClient.client.get(
       '/users/userid/$userId',
@@ -159,6 +197,33 @@ class UserService {
     throw Exception('Unexpected response format for user details.');
   }
 
+  Future<List<PassDetails>> getPassesForUser(String userId) async {
+    final response = await _busClient.client.get(
+      '/passes/$userId',
+      options: Options(
+        headers: {
+          if (AuthService.instance.accessToken != null)
+            'Authorization': 'Bearer ${AuthService.instance.accessToken}',
+        },
+        extra: {'skipAuthRefresh': false},
+      ),
+    );
+
+    if (response.statusCode != 200) {
+      throw Exception('Failed to fetch passes: ${response.statusCode}');
+    }
+
+    final data = response.data;
+    if (data is Map<String, dynamic> && data['passes'] is List) {
+      return (data['passes'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(PassDetails.fromJson)
+          .toList();
+    }
+
+    throw Exception('Unexpected response format for user passes.');
+  }
+
   Future<void> createPass(Map<String, dynamic> passData) async {
     final response = await _adminClient.client.post(
       '/passes',
@@ -168,6 +233,17 @@ class UserService {
 
     if (response.statusCode != 200 && response.statusCode != 201) {
       throw Exception('Failed to create pass: ${response.statusCode}');
+    }
+  }
+
+  Future<void> renewPass(String passId) async {
+    final response = await _adminClient.client.post(
+      '/passes/$passId/renew',
+      options: Options(extra: {'skipAuthRefresh': false}),
+    );
+
+    if (response.statusCode != 200 && response.statusCode != 201 && response.statusCode != 204) {
+      throw Exception('Failed to renew pass: ${response.statusCode}');
     }
   }
 }

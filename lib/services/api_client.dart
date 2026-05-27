@@ -19,9 +19,7 @@ class ApiClient {
         connectTimeout: const Duration(seconds: 15),
         sendTimeout: const Duration(seconds: 15),
         receiveTimeout: const Duration(seconds: 15),
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: {'Content-Type': 'application/json'},
       ),
     );
 
@@ -37,9 +35,13 @@ class ApiClient {
           final skipRefresh = requestOptions.extra['skipAuthRefresh'] == true;
           final alreadyRetried = requestOptions.extra['retry'] == true;
           final isRefreshRequest = requestOptions.path.contains('/refresh');
-          final isAuthRequest = requestOptions.path.contains('/login') || requestOptions.path.contains('/validate');
+          final isAuthRequest = requestOptions.path.contains('/login');
 
-          if (statusCode == 401 && !skipRefresh && !alreadyRetried && !isRefreshRequest && !isAuthRequest) {
+          if (statusCode == 401 &&
+              !skipRefresh &&
+              !alreadyRetried &&
+              !isRefreshRequest &&
+              !isAuthRequest) {
             requestOptions.extra['retry'] = true;
             try {
               await _refreshTokens();
@@ -99,9 +101,13 @@ class ApiClient {
   }
 
   Future<Response<T>> _retryRequest<T>(RequestOptions requestOptions) {
+    final headers = Map<String, dynamic>.from(requestOptions.headers);
+    headers.remove('Authorization');
+    headers.remove('authorization');
+
     final options = Options(
       method: requestOptions.method,
-      headers: requestOptions.headers,
+      headers: headers,
       responseType: requestOptions.responseType,
       contentType: requestOptions.contentType,
       extra: requestOptions.extra,

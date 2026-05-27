@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import 'create_conductor_screen.dart';
 import 'create_user_screen.dart';
 import 'issue_pass_screen.dart';
 import 'login_screen.dart';
@@ -61,6 +62,13 @@ class HomeScreen extends StatelessWidget {
         'icon': Icons.person_add_alt_1_outlined,
         'color': const Color(0xFF8B5CF6),
         'screen': const CreateUserScreen(),
+      },
+      {
+        'title': 'Create Conductor',
+        'subtitle': 'Register a conductor with a 4-digit bus number',
+        'icon': Icons.badge_outlined,
+        'color': const Color(0xFF0EA5E9),
+        'screen': const CreateConductorScreen(),
       },
     ];
 

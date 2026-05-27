@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+
+import '../services/user_service.dart';
 import '../widgets/page_container.dart';
 import '../widgets/section_card.dart';
 
@@ -13,187 +14,121 @@ class RenewPassScreen extends StatefulWidget {
 
 class _RenewPassScreenState extends State<RenewPassScreen> {
   final TextEditingController userIdController = TextEditingController();
-
-  List<String> passTypes = [];
-  String? selectedPassType;
+  final DateFormat _displayDate = DateFormat('dd MMM yyyy');
 
   Map<String, dynamic>? userData;
-  DateTime? currentValidTill;
-
-  bool allowRenewal = false;
-  bool confirmRenew = false;
+  List<PassDetails> passes = [];
+  Set<String> expandedPassIds = {};
+  bool isLoading = false;
+  bool isRenewing = false;
 
   @override
-  void initState() {
-    super.initState();
-    fetchPassTypes();
-  }
-
-  Future<void> fetchPassTypes() async {
-    try {
-      final snapshot = await FirebaseFirestore.instance.collection('passes').get();
-      final ids = snapshot.docs.map((doc) => doc.id).toList();
-      setState(() {
-        passTypes = ids;
-        if (passTypes.isNotEmpty) selectedPassType = passTypes.first;
-      });
-      print('Pass types fetched: $passTypes');
-    } catch (e) {
-      print('Failed to fetch pass types: $e');
-      showMessage("Failed to fetch pass types.");
-    }
-  }
-
-  Future<bool> isUserIdExistsInPassType(String userId, String passType) async {
-    try {
-      final docSnapshot = await FirebaseFirestore.instance
-          .collection('passes')
-          .doc(passType)
-          .collection(passType)
-          .doc(userId)
-          .get();
-      return docSnapshot.exists;
-    } catch (e) {
-      print('Error checking userId in passType: $e');
-      return false;
-    }
+  void dispose() {
+    userIdController.dispose();
+    super.dispose();
   }
 
   Future<void> fetchPassDetails() async {
     final userId = userIdController.text.trim();
-    final passType = selectedPassType;
-
     if (userId.isEmpty) {
-      showMessage("Please enter a User ID.");
-      return;
-    }
-    if (passType == null) {
-      showMessage("Please select a Pass Type.");
+      showMessage('Please enter a User ID.');
       return;
     }
 
-    bool exists = await isUserIdExistsInPassType(userId, passType);
-    if (!exists) {
-      showMessage("User ID not found in selected Pass Type.");
-      setState(() {
-        userData = null;
-        allowRenewal = false;
-        confirmRenew = false;
-      });
-      return;
-    }
+    setState(() {
+      isLoading = true;
+      userData = null;
+      passes = [];
+      expandedPassIds.clear();
+    });
 
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('passes')
-          .doc(passType)
-          .collection(passType)
-          .doc(userId)
-          .get();
-
-      if (!doc.exists) {
-        showMessage("User data not found.");
-        setState(() {
-          userData = null;
-          allowRenewal = false;
-          confirmRenew = false;
-        });
-        return;
-      }
-
-      final data = doc.data()!;
-      final now = DateTime.now();
-      final validTillDate = DateFormat('dd-MM-yyyy').parse(data['validTill']);
-
-      final daysDifference = validTillDate.difference(now).inDays;
-
-      bool canRenew = false;
-      if (now.isAfter(validTillDate) || now.isAtSameMomentAs(validTillDate)) {
-        canRenew = true;
-      } else if (daysDifference <= 15 && daysDifference >= 0) {
-        canRenew = true;
-      } else {
-        canRenew = false;
-        showMessage("Renewal only allowed within 15 days before expiry or after expiry.");
-      }
+      final user = await UserService.instance.getUserById(userId);
+      final userPasses = await UserService.instance.getPassesForUser(userId);
 
       setState(() {
-        userData = data;
-        currentValidTill = validTillDate;
-        allowRenewal = canRenew;
-        confirmRenew = false;
-      });
-   } catch (e, stacktrace) {
-  print('Error fetching pass details: $e');
-  print(stacktrace);
-  showMessage("Failed to fetch pass details: $e");
-}
-
-  }
-
-  Future<void> renewPass() async {
-    final userId = userIdController.text.trim();
-    final passType = selectedPassType;
-
-    if (userData == null) {
-      showMessage("Please fetch user details first.");
-      return;
-    }
-    if (!confirmRenew) {
-      showMessage("Please confirm renewal.");
-      return;
-    }
-    if (passType == null) {
-      showMessage("Pass Type not selected.");
-      return;
-    }
-
-    final now = DateTime.now();
-    final currentExpiry = DateFormat('dd-MM-yyyy').parse(userData!['validTill']);
-    final renewalStart = now.isAfter(currentExpiry) || now.isAtSameMomentAs(currentExpiry) ? now : currentExpiry;
-
-    late DateTime validTill;
-
-    switch (passType) {
-      case 'Monthly Season Ticket':
-      case 'College Student Concession Pass':
-      case 'Point-to-Point Monthly Pass':
-        validTill = DateTime(renewalStart.year, renewalStart.month + 1, renewalStart.day);
-        break;
-      case 'Weekly Pass':
-        validTill = renewalStart.add(const Duration(days: 7));
-        break;
-      case 'Senior Citizen Concession Pass':
-      case 'Govt. Employee Travel Pass':
-      case 'All India Service Pass':
-      case 'Differently-Abled Pass':
-      case 'Free Student Pass':
-        validTill = DateTime(renewalStart.year + 1, renewalStart.month, renewalStart.day);
-        break;
-      default:
-        validTill = renewalStart;
-    }
-
-    try {
-      await FirebaseFirestore.instance
-          .collection('passes')
-          .doc(passType)
-          .collection(passType)
-          .doc(userId)
-          .update({'validTill': DateFormat('dd-MM-yyyy').format(validTill)});
-
-      showMessage("Pass renewed successfully till ${DateFormat('dd-MM-yyyy').format(validTill)}!");
-
-      setState(() {
-        userData = null;
-        allowRenewal = false;
-        confirmRenew = false;
-        userIdController.clear();
+        userData = user;
+        passes = userPasses;
       });
     } catch (e) {
-      print('Error renewing pass: $e');
-      showMessage("Failed to renew pass.");
+      print('Error fetching user passes: $e');
+      showMessage('Failed to fetch passes. ${e.toString()}');
+    } finally {
+      setState(() => isLoading = false);
     }
+  }
+
+  bool _isExpired(DateTime expiryDate) {
+    return expiryDate.isBefore(DateTime.now());
+  }
+
+  bool _isNearExpiry(DateTime expiryDate) {
+    final now = DateTime.now();
+    return expiryDate.isAfter(now) && expiryDate.difference(now).inDays <= 15;
+  }
+
+  bool _canRenewPass(String expiry) {
+    final expiryDate = DateTime.tryParse(expiry);
+    return expiryDate != null && (_isExpired(expiryDate) || _isNearExpiry(expiryDate));
+  }
+
+  Future<void> _renewPass(String passId) async {
+    setState(() {
+      isRenewing = true;
+    });
+
+    try {
+      await UserService.instance.renewPass(passId);
+      if (!mounted) return;
+      await fetchPassDetails();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pass renewed successfully.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to renew pass: ${error.toString()}')),
+      );
+    } finally {
+      if (!mounted) return;
+      setState(() {
+        isRenewing = false;
+      });
+    }
+  }
+
+  Widget buildInfoField(String label, String? value) {
+    if (value == null || value.isEmpty) return const SizedBox.shrink();
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Icon(
+            _fieldIcons[label] ?? Icons.info_outline_rounded,
+            size: 18,
+            color: colorScheme.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
   }
 
   void showMessage(String message) {
@@ -202,57 +137,25 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
       builder: (_) => AlertDialog(
         content: Text(message),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
         ],
       ),
     );
   }
 
-  @override
-  void dispose() {
-    userIdController.dispose();
-    super.dispose();
-  }
-
-  static const _fieldIcons = <String, IconData>{
+  static const Map<String, IconData> _fieldIcons = {
     'Name': Icons.person_outline_rounded,
-    'Current Valid Till': Icons.event_outlined,
-    'From Stop': Icons.trip_origin_rounded,
-    'To Stop': Icons.place_outlined,
-    'Pass Type': Icons.confirmation_number_outlined,
+    'User ID': Icons.badge_outlined,
     'Mobile': Icons.phone_outlined,
+    'Pass Type': Icons.confirmation_number_outlined,
+    'From Location': Icons.trip_origin_rounded,
+    'To Location': Icons.place_outlined,
+    'Created At': Icons.schedule,
+    'Expiry': Icons.event_outlined,
   };
-
-  Widget buildPassDetailField(String label, String? value) {
-    if (value == null || value.isEmpty) return const SizedBox.shrink();
-    final colorScheme = Theme.of(context).colorScheme;
-    final icon = _fieldIcons[label] ?? Icons.info_outline_rounded;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-            ),
-          ),
-          Text(
-            value,
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w500),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -264,32 +167,11 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
       scrollable: true,
       child: Column(
         children: [
-          // ── Search card ─────────────────────────────────────────────
           SectionCard(
-            title: 'Find Existing Pass',
-            subtitle: 'Select a pass category and search by user ID.',
+            title: 'Find Passes by User ID',
+            subtitle: 'Enter a user ID to load all passes for that user.',
             child: Column(
               children: [
-                DropdownButtonFormField<String>(
-                  value: selectedPassType,
-                  decoration: const InputDecoration(
-                    labelText: 'Select Pass Type',
-                    prefixIcon: Icon(Icons.confirmation_number_outlined),
-                  ),
-                  items: passTypes
-                      .map((pt) => DropdownMenuItem(value: pt, child: Text(pt)))
-                      .toList(),
-                  onChanged: (val) {
-                    setState(() {
-                      selectedPassType = val;
-                      userData = null;
-                      allowRenewal = false;
-                      confirmRenew = false;
-                      userIdController.clear();
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
                 TextField(
                   controller: userIdController,
                   decoration: const InputDecoration(
@@ -301,7 +183,7 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: fetchPassDetails,
+                    onPressed: isLoading ? null : fetchPassDetails,
                     icon: const Icon(Icons.search_rounded),
                     label: const Text('Search'),
                   ),
@@ -311,15 +193,15 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
           ),
           const SizedBox(height: 16),
 
-          // ── Pass details card ────────────────────────────────────────
-          if (userData != null)
+          if (isLoading)
+            const Center(child: CircularProgressIndicator())
+          else if (userData != null)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Card header with status badge
                     Row(
                       children: [
                         Container(
@@ -329,7 +211,7 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
-                            Icons.credit_card_rounded,
+                            Icons.person_search_outlined,
                             color: colorScheme.primary,
                             size: 22,
                           ),
@@ -340,14 +222,15 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Pass Details',
+                                userData!['name']?.toString() ??
+                                    'User information',
                                 style: textTheme.titleMedium?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 4),
                               Text(
-                                userData!['passType'] ?? '',
+                                'User ID: ${userData!['userId']?.toString() ?? ''}',
                                 style: textTheme.bodySmall?.copyWith(
                                   color: colorScheme.onSurfaceVariant,
                                 ),
@@ -355,77 +238,156 @@ class _RenewPassScreenState extends State<RenewPassScreen> {
                             ],
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: allowRenewal
-                                ? const Color(0xFFD1FAE5)
-                                : const Color(0xFFFEE2E2),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: allowRenewal
-                                  ? const Color(0xFF059669)
-                                  : colorScheme.error,
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Text(
-                            allowRenewal ? 'Renewable' : 'Not Due',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: allowRenewal
-                                  ? const Color(0xFF065F46)
-                                  : colorScheme.error,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 16),
                     const Divider(height: 1),
                     const SizedBox(height: 16),
-
-                    // Details
-                    buildPassDetailField('Name', userData!['name']),
-                    buildPassDetailField('Current Valid Till', userData!['validTill']),
-                    buildPassDetailField('From Stop', userData!['fromStop']),
-                    buildPassDetailField('To Stop', userData!['toStop']),
-
+                    buildInfoField('Name', userData!['name']?.toString()),
+                    buildInfoField('User ID', userData!['userId']?.toString()),
+                    buildInfoField('Mobile', userData!['mobile']?.toString()),
                     const SizedBox(height: 8),
-                    const Divider(height: 1),
-                    const SizedBox(height: 4),
-
-                    CheckboxListTile(
-                      title: const Text('I confirm renewal for this user'),
-                      value: confirmRenew,
-                      onChanged: allowRenewal
-                          ? (val) => setState(() => confirmRenew = val ?? false)
-                          : null,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: allowRenewal && confirmRenew ? renewPass : null,
-                        icon: const Icon(Icons.autorenew_rounded),
-                        label: const Text('Renew Pass'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: allowRenewal && confirmRenew
-                              ? const Color(0xFF059669)
-                              : null,
-                          foregroundColor: allowRenewal && confirmRenew
-                              ? Colors.white
-                              : null,
-                        ),
+                    Text(
+                      passes.isEmpty
+                          ? 'No passes found for this user.'
+                          : 'Passes found: ${passes.length}',
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+
+          if (passes.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Column(
+              children: passes.map((pass) {
+                final expiryDate = DateTime.tryParse(pass.expiry);
+                final isExpired = expiryDate != null && _isExpired(expiryDate);
+                final isNearExpiry =
+                    expiryDate != null && _isNearExpiry(expiryDate);
+                final isExpanded = expandedPassIds.contains(pass.passId);
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    pass.passType.isNotEmpty
+                                        ? pass.passType
+                                        : pass.passId,
+                                    style: textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'ID: ${pass.passId}',
+                                    style: textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (isExpired || isNearExpiry)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isExpired
+                                      ? const Color(0xFFFEE2E2)
+                                      : const Color(0xFFFFF7DE),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  isExpired ? 'Expired' : 'Near expiry',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: isExpired
+                                        ? const Color(0xFFB91C1C)
+                                        : const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        if (expiryDate != null)
+                          Text(
+                            'Expiry: ${_displayDate.format(expiryDate)}',
+                            style: textTheme.bodyMedium,
+                          ),
+                        if (isExpanded) ...[
+                          const SizedBox(height: 16),
+                          const Divider(height: 1),
+                          const SizedBox(height: 16),
+                          buildInfoField('Pass Type', pass.passType),
+                          buildInfoField('From Location', pass.fromLocation),
+                          buildInfoField('To Location', pass.toLocation),
+                          buildInfoField('Created At', pass.createdAt),
+                          buildInfoField('Expiry', pass.expiry),
+                          if (expiryDate != null && _canRenewPass(pass.expiry)) ...[
+                            const SizedBox(height: 12),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(90, 36),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                ),
+                                onPressed:
+                                    isRenewing ? null : () => _renewPass(pass.passId),
+                                child: isRenewing
+                                    ? const SizedBox(
+                                        height: 18,
+                                        width: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Text('Renew'),
+                              ),
+                            ),
+                          ],
+                        ],
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              setState(() {
+                                if (isExpanded) {
+                                  expandedPassIds.remove(pass.passId);
+                                } else {
+                                  expandedPassIds.add(pass.passId);
+                                }
+                              });
+                            },
+                            child: Text(isExpanded ? 'Close' : 'Show more'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
         ],
       ),
     );
